@@ -41,6 +41,13 @@ const definition = {
         properties: { transactionId: { type: 'string'}},
         required: ["transactionId"],
     },
+    validate: (args: any) => {
+        if (!args || typeof args !== 'object' || Array.isArray(args)) {
+            return false;
+        }
+        const { transactionId } = args;
+        return typeof transactionId === 'string';
+    },
     handler: getTransaction,
 }
 
@@ -63,7 +70,8 @@ function getTransaction(transactionId: string): ToolResult {
         return { ok: false, errorCode: "NOT_FOUND", error: 'Transaction not found' };
     }
     return { 
-        ok: true, data: {
+        ok: true, 
+        data: {
             id: transaction.id,
             amount: transaction.amount,
             currency: transaction.currency,
