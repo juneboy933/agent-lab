@@ -106,6 +106,11 @@ function toPublic(t: (typeof transactions)[number]) {
     }
 };
 
+export const ollamaTools = defineTools.map(({ name, description, parameters }) => ({
+    type: "function" as const,
+    function: { name, description, parameters },
+}));
+
 function getTransaction({transactionId}: { transactionId: string }): ToolResult {
     // throw new Error('Simulated internal error for testing purposes');
 
