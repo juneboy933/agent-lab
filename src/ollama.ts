@@ -1,8 +1,39 @@
 import { ollamaTools, executeTool } from './tools.js';
 
-const MAX_STEP = 5;
+const MAX_TOOLS_EXECUTIONS = 5;
 
-async function askOllama (messages: object[]) {
+type OllamaToolCall = {
+    id: string;
+    function: {
+        index?: number;
+        name: string;
+        arguments: Record< string, unknown>;
+    }
+}
+
+type UserMessage = {
+    role: 'user';
+    content: string;
+}
+
+type AssistantMessage = {
+    role: 'assistant';
+    tool_calls?: OllamaToolCall[];
+    content: string;
+}
+
+type ToolMessage = {
+    role: 'tool';
+    tool_name: string;
+    content: string;
+}
+
+type Message = UserMessage | AssistantMessage | ToolMessage;
+
+async function askOllama (
+    messages: Message[],
+    toolsEnabled = true,
+) {
     const response = await fetch('http://localhost:11434/api/chat', {
         method: 'POST',
         headers: {
@@ -11,35 +42,114 @@ async function askOllama (messages: object[]) {
         body: JSON.stringify({
             model: 'qwen2.5:3b',
             messages: messages,
-            tools: ollamaTools,
+            tools: toolsEnabled ? ollamaTools : [],
             stream: false,
         })
     });
-    const data = await response.json();
-    return data.message;
+
+    if(!response.ok) {
+        throw new Error(`Ollama request failed: ${response.status}`);
+    }
+
+    const data: unknown = await response.json();
+    console.log('Ollama data: ', data);
+
+    if (
+        typeof data !== 'object' ||
+        data === null ||
+        !('message' in data)
+    ) {
+        throw new Error('Ollama returned an unexpected response');
+    }
+
+    const message: unknown = data.message;
+    if (
+        typeof message !== 'object' ||
+        message === null ||
+        !('role' in message) ||
+        message.role !== 'assistant' ||
+        !('content' in message) ||
+        typeof message.content !== 'string'
+    ) {
+        throw new Error('Ollama returned an unexpected response');
+    }
+
+    if ("tool_calls" in message) {
+        if (!Array.isArray(message.tool_calls)) {
+            throw new Error("Ollama returned invalid tool calls");
+        }
+
+        for (const toolCall of message.tool_calls) {
+            if (
+                typeof toolCall !== "object" ||
+                toolCall === null ||
+                !("id" in toolCall) ||
+                typeof toolCall.id !== "string" ||
+                !("function" in toolCall) ||
+                typeof toolCall.function !== "object" ||
+                toolCall.function === null ||
+                !("name" in toolCall.function) ||
+                typeof toolCall.function.name !== "string" ||
+                !("arguments" in toolCall.function) ||
+                typeof toolCall.function.arguments !== "object" ||
+                toolCall.function.arguments === null ||
+                Array.isArray(toolCall.function.arguments)
+            ) {
+            throw new Error("Ollama returned an invalid tool call");
+            }
+        }
+    }
+
+    return message as AssistantMessage;
 }
 
-async function callOllama (question: string) {
+async function callOllama (question: string): Promise <string> {
     // 1. Initialize the message list with user's question
-    const messages = [
+    const messages: Message[] = [
         { role: 'user', content: question},
-    ];    
+    ];
+    let toolExecutions = 0;
 
-    for (let i = 0; i < MAX_STEP; i++) {
-        const data =  await askOllama(messages);
+    for (let responseCount = 0; responseCount <= MAX_TOOLS_EXECUTIONS; responseCount++) {
+        const assistantMessage =  await askOllama(messages);
         // console.log(data);
 
-        const toolCall = data?.tool_calls?.[0];
+        const toolCalls = assistantMessage?.tool_calls ?? [];
+        if(toolCalls.length > 1) {
+            throw new Error('This agent currently handles one tool at a time.');
+        }
+
+        const toolCall = toolCalls[0];
+        // No tool call means model returned a text message
         if (!toolCall) {
-            return data.content;
+            return assistantMessage.content;
         }
 
         const name = toolCall?.function?.name;
-        const argument = JSON.stringify(toolCall?.function?.arguments);
-        console.log('argument: ', argument);
 
-        const result = await executeTool({ name, arguments: argument });
-        messages.push(data);
+        if (toolExecutions >= MAX_TOOLS_EXECUTIONS) {
+            messages.push(assistantMessage);
+            messages.push({
+                role: 'tool',
+                tool_name: name,
+                content: JSON.stringify({
+                    ok: false,
+                    errorCode: 'TOOL_LIMIT_REACHED',
+                    error: 'The tool-use limit was reached. Explain this to the user.'
+                })
+            });
+
+            const finalMessage = await askOllama(messages, false);
+            return finalMessage.content || "I reached the tool-use limit.";
+        }
+
+        const argument = JSON.stringify(toolCall?.function?.arguments);
+
+        toolExecutions++;
+
+        const result = executeTool({ name, arguments: argument });
+
+        messages.push(assistantMessage);
         messages.push({
             role: "tool",
             tool_name: name,
@@ -49,9 +159,9 @@ async function callOllama (question: string) {
         console.log(messages);
     }
 
-    return 'Too many steps.';    
+    return 'Model response limit reached.';
 }
 
-callOllama('Show me my pending transactions.')
+callOllama('Show me the pending transactions and the status of payment 1.')
 .then(answer => console.log(answer))
 .catch(err => console.error('Error calling Ollama:', err));
