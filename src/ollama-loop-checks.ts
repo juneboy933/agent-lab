@@ -26,7 +26,7 @@ const successModel: Model = async (messages) => {
 
   return {
     role: "assistant",
-    content: 
+    content:
         result.ok ? "Success check passed." : "Success check failed.",
   };
 };
@@ -55,7 +55,7 @@ const notFoundModel: Model = async (messages) => {
 
   return {
     role: "assistant",
-    content: 
+    content:
         result.errorCode === 'NOT_FOUND' ? "Not-Found check passed." : "Not-Found check failed.",
   };
 };
