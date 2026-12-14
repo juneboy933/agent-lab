@@ -30,6 +30,8 @@ type ToolMessage = {
 
 type Message = UserMessage | AssistantMessage | ToolMessage;
 
+export type Model = (messages: Message[], toolsEnabled?: boolean) => Promise<AssistantMessage>;
+
 async function askOllama (
     messages: Message[],
     toolsEnabled = true,
@@ -52,7 +54,7 @@ async function askOllama (
     }
 
     const data: unknown = await response.json();
-    console.log('Ollama data: ', data);
+    // console.log('Ollama data: ', data);
 
     if (
         typeof data !== 'object' ||
@@ -103,7 +105,7 @@ async function askOllama (
     return message as AssistantMessage;
 }
 
-async function callOllama (question: string): Promise <string> {
+export async function callOllama (question: string, model: Model = askOllama): Promise <string> {
     // 1. Initialize the message list with user's question
     const messages: Message[] = [
         { role: 'user', content: question},
@@ -111,7 +113,7 @@ async function callOllama (question: string): Promise <string> {
     let toolExecutions = 0;
 
     for (let responseCount = 0; responseCount <= MAX_TOOLS_EXECUTIONS; responseCount++) {
-        const assistantMessage =  await askOllama(messages);
+        const assistantMessage =  await model(messages);
         // console.log(data);
 
         const toolCalls = assistantMessage?.tool_calls ?? [];
@@ -139,7 +141,7 @@ async function callOllama (question: string): Promise <string> {
                 })
             });
 
-            const finalMessage = await askOllama(messages, false);
+            const finalMessage = await model(messages, false);
             return finalMessage.content || "I reached the tool-use limit.";
         }
 
@@ -156,12 +158,12 @@ async function callOllama (question: string): Promise <string> {
             content: JSON.stringify(result),
         });
 
-        console.log(messages);
+        // console.log(messages);
     }
 
     return 'Model response limit reached.';
 }
 
-callOllama('Show me the pending transactions and the status of payment 1.')
-.then(answer => console.log(answer))
-.catch(err => console.error('Error calling Ollama:', err));
+// callOllama("What is the status of payment 1?", askOllama)
+// .then((answer) => console.log(answer))
+// .catch((err) => console.error(err));
